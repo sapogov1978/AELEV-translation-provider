@@ -132,6 +132,79 @@ def test_new_cve_blocks_admission(evidence: Any) -> None:
     assert result["unresolved_high_critical_package_findings"] == 1
 
 
+@pytest.mark.parametrize(
+    ("package", "scan_type"),
+    [("zlib1g", "debian"), ("webpack-dev-middleware", "npm")],
+)
+@pytest.mark.parametrize("severity", ["HIGH", "CRITICAL"])
+def test_stale_zlib_cve_mapping_cannot_admit_a_finding(
+    evidence: Any, package: str, scan_type: str, severity: str
+) -> None:
+    root, scan, probes = evidence
+    finding = {
+        "VulnerabilityID": "CVE-2026-76844",
+        "PkgName": package,
+        "InstalledVersion": "1:1.2.13.dfsg-1" if scan_type == "debian" else "8.2.9",
+        "Severity": severity,
+    }
+    scan["Results"][0]["Vulnerabilities"] = []
+    result_index = 0 if scan_type == "debian" else len(scan["Results"])
+    inventory = [{"Name": package, "Version": finding["InstalledVersion"]}]
+    if scan_type == "debian":
+        scan["Results"][0]["Packages"] = inventory
+    else:
+        scan["Results"].append({"Type": scan_type, "Packages": inventory})
+    scan["Results"][result_index]["Vulnerabilities"] = [finding]
+    result = assess(scan, IMAGE, probes, root)
+    assert result["status"] == "SECURITY_BLOCKED"
+    assert result["raw_severity_counts"] == {severity: 1}
+    assert result["unresolved_high_critical_package_findings"] == 1
+    recorded = cast(list[dict[str, Any]], result["findings"])
+    assert len(recorded) == 1
+    assert recorded[0]["id"] == "CVE-2026-76844"
+    assert recorded[0]["package"] == package
+    assert recorded[0]["status"] == "OPEN"
+    assert recorded[0]["justification"] is None
+
+
+@pytest.mark.parametrize(
+    ("package", "scan_type", "approved"),
+    [
+        ("zlib1g", "debian", True),
+        ("webpack-dev-middleware", "debian", False),
+        ("zlib1g", "npm", False),
+    ],
+)
+def test_independent_zlib_write_cve_keeps_its_exact_review_scope(
+    evidence: Any, package: str, scan_type: str, approved: bool
+) -> None:
+    root, scan, probes = evidence
+    finding = {
+        "VulnerabilityID": "CVE-2026-85091",
+        "PkgName": package,
+        "InstalledVersion": "1:1.2.13.dfsg-1",
+        "Severity": "HIGH",
+    }
+    scan["Results"][0]["Vulnerabilities"] = []
+    result_index = 0 if scan_type == "debian" else len(scan["Results"])
+    inventory = [{"Name": package, "Version": finding["InstalledVersion"]}]
+    if scan_type == "debian":
+        scan["Results"][0]["Packages"] = inventory
+    else:
+        scan["Results"].append({"Type": scan_type, "Packages": inventory})
+    scan["Results"][result_index]["Vulnerabilities"] = [finding]
+    result = assess(scan, IMAGE, probes, root)
+    assert result["raw_severity_counts"] == {"HIGH": 1}
+    assert result["status"] == (
+        "SCOPED_SECURITY_PASS" if approved else "SECURITY_BLOCKED"
+    )
+    assert result["unresolved_high_critical_package_findings"] == (0 if approved else 1)
+    recorded = cast(list[dict[str, Any]], result["findings"])
+    assert len(recorded) == 1
+    assert recorded[0]["id"] == "CVE-2026-85091"
+    assert recorded[0]["status"] == ("NOT_AFFECTED_IN_PROFILE" if approved else "OPEN")
+
+
 @pytest.mark.parametrize("present", [False, None])
 def test_tls_trust_proof_is_required_for_scoped_admission(
     evidence: Any, present: bool | None

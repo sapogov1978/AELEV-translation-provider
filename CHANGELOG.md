@@ -1,5 +1,12 @@
 # Changelog
 
+- 2026-11-21: remove the stale CVE-2026-76844/zlib applicability mapping so an
+  unreviewed HIGH/CRITICAL finding blocks the gate; preserve the independent
+  CVE-2026-85091 rule and all other dispositions. Refresh only the evaluator's
+  profile hash and add bounded fail-closed regressions. The
+  [review](docs/audit/runtime-security-rule-correction-20261121.md) retains the
+  open native/startup/PAM/CPython gates; no new image or admission is claimed.
+
 - 2026-11-13: подписанный v0.2.1 прошёл обе native security-проверки, 77 arm64 tests и 20 новых переводов через mTLS с отдельным смысловым review. Полная опись сохраняет неуспешный startup до inference, rejected v0.2.0, raw findings и незакрытые signed-worker/identity/physical/platform gates; рабочие очереди не возобновлялись.
 
 - 2026-11-13: выпущенный v0.2.0 не допущен по качеству: ручной review нашёл добавленную связь между числами в одном из 20 переводов. Отдельный 503 и единственный повтор сохранены. Кандидат v0.2.1 закрепляет prompt v2 с запретом добавлять subset/overlap/total и сохранять неоднозначность; модель и opaque API не меняются. Известная ошибка усилена в corpus gate, который не заменяет смысловую проверку. Provider-local diagnostics различают безопасные HTTP/code и transport class без ключей, headers, сообщений и текста; opaque ошибки сохранены.
