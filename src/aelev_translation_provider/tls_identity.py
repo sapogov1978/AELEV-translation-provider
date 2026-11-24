@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import ssl
@@ -11,12 +12,12 @@ import stat
 import threading
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, Never, cast
 from urllib.parse import urlsplit
 
 MAX_MATERIAL = 131_072
+LIFECYCLE_ENV = "AELEV_TRANSLATION_PROVIDER_CERTIFICATE_LIFECYCLE_CONFIG"
 
 
 class IdentityError(RuntimeError):
@@ -101,7 +102,97 @@ class Material:
     key: Path | None
     bundle: Path
     fingerprint: str
-    metadata: dict[str, Any] | None
+
+
+def lifecycle_settings(raw: bytes) -> dict[str, Any]:
+    """Validate the existing owner-declared certificate lifecycle settings."""
+    value = object_value(raw)
+    if (
+        set(value) != {"consumer_owner", "report", "certificates"}
+        or not isinstance(value["consumer_owner"], str)
+        or re.fullmatch(r"[a-z][a-z0-9-]{1,95}", value["consumer_owner"]) is None
+        or not isinstance(value["report"], str)
+        or not Path(value["report"]).is_absolute()
+        or not isinstance(value["certificates"], dict)
+        or not 1 <= len(cast(dict[str, object], value["certificates"])) <= 32
+    ):
+        raise IdentityError
+    for name, path in cast(dict[str, object], value["certificates"]).items():
+        if (
+            re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) is None
+            or not isinstance(path, str)
+            or not Path(path).is_absolute()
+        ):
+            raise IdentityError
+    return value
+
+
+def lifecycle_ready(settings: dict[str, Any]) -> bool:
+    """Reuse ADR-0166's public full-set receipt, without issuer/key access."""
+    try:
+        receipt = object_value(read_file(Path(settings["report"]), 65_536))
+        now = time.time()
+        if (
+            type(receipt.get("schema_version")) is not int
+            or receipt["schema_version"] != 1
+            or receipt.get("owner") != "telemetry-certificate-renewal"
+            or receipt.get("consumer_owner") != settings["consumer_owner"]
+            or receipt.get("renewal_healthy") is not True
+            or receipt.get("ready") is not True
+        ):
+            return False
+        for field in ("checked_at", "last_success_at"):
+            number = receipt.get(field)
+            if (
+                not isinstance(number, int | float)
+                or isinstance(number, bool)
+                or not math.isfinite(number)
+                or not 0 <= number <= now
+                or (field == "checked_at" and now - number > 180)
+            ):
+                return False
+        items = receipt.get("certificates")
+        if not isinstance(items, list):
+            return False
+        typed_items = cast(list[object], items)
+        if len(typed_items) != len(settings["certificates"]):
+            return False
+        seen: set[str] = set()
+        for raw_item in typed_items:
+            if not isinstance(raw_item, dict):
+                return False
+            item = cast(dict[str, Any], raw_item)
+            if (
+                item.get("healthy") is not True
+                or not isinstance(item.get("id"), str)
+                or item["id"] not in settings["certificates"]
+                or item["id"] in seen
+            ):
+                return False
+            for field in ("certificate_expires_at", "ca_expires_at"):
+                number = item.get(field)
+                if (
+                    not isinstance(number, int | float)
+                    or isinstance(number, bool)
+                    or not math.isfinite(number)
+                    or number - now <= 30 * 86400
+                ):
+                    return False
+            path = Path(settings["certificates"][item["id"]])
+            raw = read_file(path, 65_536)
+            # Same pinned CPython decoder as the existing owner lifecycle gate.
+            decoded = getattr(ssl, "_ssl")._test_decode_cert(str(path))  # noqa: B009
+            if (
+                hashlib.sha256(raw).hexdigest() != item.get("certificate_sha256")
+                or ssl.cert_time_to_seconds(decoded["notAfter"])
+                != item["certificate_expires_at"]
+                or raw != read_file(path, 65_536)
+            ):
+                return False
+            seen.add(item["id"])
+        return seen == set(settings["certificates"])
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, IdentityError):
+        return False
 
 
 def reject_password() -> Never:
@@ -157,7 +248,12 @@ def verified_self(
 
 class Identity:
     def __init__(
-        self, root: Path, owner: str, role: Literal["server", "client"] = "server"
+        self,
+        root: Path,
+        owner: str,
+        role: Literal["server", "client"] = "server",
+        *,
+        lifecycle_config: Path | None = None,
     ) -> None:
         self.root, self.owner = root, owner
         self.role: Literal["server", "client"] = role
@@ -176,11 +272,7 @@ class Identity:
                 or type(policy["schema_version"]) is not int
                 or policy["schema_version"] != 1
                 or policy["environment"] not in {"local", "test", "production"}
-                or policy["delivery"] not in {"spire-file-v1", "pem-files-v1"}
-                or (
-                    policy["environment"] == "production"
-                    and policy["delivery"] != "spire-file-v1"
-                )
+                or policy["delivery"] != "pem-files-v1"
                 or not all(
                     valid_spiffe(policy[key], owner)
                     for key in ("server_spiffe_id", "client_spiffe_id")
@@ -191,6 +283,19 @@ class Identity:
             ):
                 raise IdentityError
             self.policy = policy
+            configured = (
+                str(lifecycle_config)
+                if lifecycle_config is not None
+                else os.environ.get(LIFECYCLE_ENV, "")
+            )
+            if not configured or not Path(configured).is_absolute():
+                raise IdentityError
+            self.lifecycle_path = Path(configured)
+            self.lifecycle_raw = read_file(self.lifecycle_path, 16_384)
+            self.lifecycle = lifecycle_settings(self.lifecycle_raw)
+            own_leaf = root / ("server.crt" if role == "server" else "client.crt")
+            if str(own_leaf) not in self.lifecycle["certificates"].values():
+                raise IdentityError
         except (OSError, ValueError, TypeError, KeyError):
             raise IdentityError from None
         self.own_id = cast(str, policy[role + "_spiffe_id"])
@@ -203,45 +308,17 @@ class Identity:
         self.certificate: dict[str, Any] = {}
 
     def material(self) -> Material:
-        if read_file(self.root / "identity.json", 16_384) != self.policy_raw:
-            raise IdentityError
-        metadata = None
-        if self.policy["delivery"] == "spire-file-v1":
-            metadata = object_value(read_file(self.root / "current.json", 16_384))
-            now = datetime.now(UTC)
-            updated = datetime.fromisoformat(metadata["updated_at"])
-            expires = datetime.fromisoformat(metadata["expires_at"])
-            generation = metadata["generation"]
-            if (
-                metadata.get("owner") != "spire-svid-delivery"
-                or type(metadata.get("schema_version")) is not int
-                or metadata["schema_version"] != 1
-                or metadata.get("state") != "READY"
-                or metadata.get("environment") != self.policy["environment"]
-                or metadata.get("spiffe_id") != self.own_id
-                or updated.tzinfo is None
-                or expires.tzinfo is None
-                or not 0 <= (now - updated).total_seconds() <= 20
-                or not 1 < (expires - now).total_seconds() <= 3900
-                or not isinstance(generation, str)
-                or re.fullmatch(r"[0-9a-f]{64}", generation) is None
-            ):
-                raise IdentityError
-            directory = self.root / "generations" / generation
-            cert, key, bundle = directory / "tls.pem", None, directory / "bundle.pem"
-        else:
-            cert = self.root / ("server.crt" if self.role == "server" else "client.crt")
-            key = self.root / ("server.key" if self.role == "server" else "client.key")
-            bundle = self.root / (
-                "client-ca.crt" if self.role == "server" else "ca.crt"
-            )
-        raw = [read_file(path) for path in (cert, key, bundle) if path is not None]
-        if (key or cert).stat().st_mode & 0o077:
-            raise IdentityError
-        if metadata is not None and (
-            hashlib.sha256(raw[0]).hexdigest() != metadata.get("tls_sha256")
-            or hashlib.sha256(raw[1]).hexdigest() != metadata.get("bundle_sha256")
+        if (
+            read_file(self.root / "identity.json", 16_384) != self.policy_raw
+            or read_file(self.lifecycle_path, 16_384) != self.lifecycle_raw
+            or not lifecycle_ready(self.lifecycle)
         ):
+            raise IdentityError
+        cert = self.root / ("server.crt" if self.role == "server" else "client.crt")
+        key = self.root / ("server.key" if self.role == "server" else "client.key")
+        bundle = self.root / ("client-ca.crt" if self.role == "server" else "ca.crt")
+        raw = [read_file(path) for path in (cert, key, bundle)]
+        if (key or cert).stat().st_mode & 0o077:
             raise IdentityError
         leaf = re.search(
             rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", raw[0], re.S
@@ -250,9 +327,7 @@ class Identity:
             raise IdentityError
         if not leaf_certificate(leaf[0]):
             raise IdentityError
-        return Material(
-            cert, key, bundle, hashlib.sha256(b"".join(raw)).hexdigest(), metadata
-        )
+        return Material(cert, key, bundle, hashlib.sha256(b"".join(raw)).hexdigest())
 
     def current(self) -> ssl.SSLContext:
         try:
@@ -277,15 +352,6 @@ class Identity:
                     self.cached, self.certificate = context, certificate
                     self.fingerprint = material.fingerprint
                 if not peer_matches(self.certificate, self.own_id):
-                    raise IdentityError
-                if material.metadata is not None and (
-                    str(int(self.certificate["serialNumber"], 16))
-                    != material.metadata.get("serial")
-                    or ssl.cert_time_to_seconds(self.certificate["notAfter"])
-                    != datetime.fromisoformat(
-                        material.metadata["expires_at"]
-                    ).timestamp()
-                ):
                     raise IdentityError
                 return self.cached
         except (OSError, ValueError, TypeError, KeyError):

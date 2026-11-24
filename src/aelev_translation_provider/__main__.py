@@ -45,7 +45,11 @@ def main() -> None:
     engine = TranslationEngine(settings)
     try:
         if transport.mode == "mtls":
-            identity = Identity(transport.root, "translator-service")
+            identity = Identity(
+                transport.root,
+                "translator-service",
+                lifecycle_config=transport.lifecycle_config,
+            )
             configured_server(
                 create_app(engine, identity.available),
                 identity,

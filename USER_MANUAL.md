@@ -29,7 +29,7 @@ Worker и provider получают раздельные локальные TLS-
 Provider читает `/run/secrets/compute-provider/transport.json`:
 
 ```json
-{"schema_version":1,"transport":"mtls","listen_host":"0.0.0.0","listen_port":18487}
+{"schema_version":1,"transport":"mtls","listen_host":"0.0.0.0","listen_port":18487,"certificate_lifecycle_config":"/run/secrets/compute-provider/declared-lifecycle-settings.json"}
 ```
 
 В том же read-only каталоге `identity.json` содержит ровно `schema_version=1`,
@@ -39,18 +39,28 @@ Provider читает `/run/secrets/compute-provider/transport.json`:
 `/translator-service/worker/screening` задаются оператором явно, без discovery.
 Это workload identities; replicas получают разные leaf certificates и ключи.
 
-В production `delivery=spire-file-v1`: SPIRE доставляет собственные
-`current.json`, `generations/<digest>/tls.pem` и `bundle.pem` с актуальным
-маркером, serial, сроком и digest. Private key доступен только своему runtime;
-корневые/issuer keys не монтируются. Неактуальная доставка закрывает соединение.
-`pem-files-v1` разрешён только в local/test: server читает `server.crt`,
-`server.key` (mode 0600) и `client-ca.crt`. Самоподписанный local/test CA
-не является production-допуском.
+Во всех средах `delivery=pem-files-v1`: собственные `server.crt`,
+`server.key` mode0600 и `client-ca.crt` поставляет существующий автоматический
+PKI-оператор владельца. Минимальный каталог подключается read-only; ключ CA,
+ключи других ролей и состояние issuer сюда не попадают.
 
-Provider слушает указанный адрес/порт; владелец установки публикует его на
-достижимом узле и настраивает DNS/SAN. Worker проверяет CA, hostname и exact
-provider identity до отправки текста, используя собственный client key.
-Для разных хостов socket/SVID volumes и соседние исходники не нужны.
+`transport.json` задаёт абсолютный `certificate_lifecycle_config`. Это путь к
+явно объявленному read-only JSON ровно `{consumer_owner,report,certificates}`:
+report — абсолютный путь публичного отчёта, certificates — полное отображение
+владельческих IDs в абсолютные public leaf-пути, включая свой server.crt.
+Общего имени файла или ID нет. Отдельный standalone receiver может получить тот
+же путь через `AELEV_TRANSLATION_PROVIDER_CERTIFICATE_LIFECYCLE_CONFIG`; opaque
+Compose-рецепту не нужны env/command/entrypoint overrides.
+
+Действующий schema1 report `telemetry-certificate-renewal` должен соответствовать
+consumer_owner, полному healthy набору IDs, фактическим SHA/expiry leaf,
+ready/renewal_healthy, checked_at<=180 секунд и конечному last_success_at не из
+будущего. Запас leaf/CA обычного профиля более30 дней. Настройки неизменяемы;
+обновляемый отчёт публикуется владельцем последним после атомарной доставки leaf.
+Отсутствие, отзыв, подмена или устаревание закрывают readiness и dispatch.
+Production требует утверждённый внешний issuer; локальные CA/LaunchAgent этим
+receiver не допускаются. Каждый peer сохраняет собственный ключ и точную URI.
+Для разных хостов общий socket, ключи или volumes не требуются.
 Конфигурация не содержит API key, model ID или prompt; provider credential
 остаётся отдельным прежним mount. HTTP fallback запрещён.
 

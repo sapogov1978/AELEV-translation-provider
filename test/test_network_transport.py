@@ -48,7 +48,11 @@ def serving(
     authority = Authority(root / "issuer")
     identity_root = root / "server"
     delivered(identity_root, authority, *authority.leaf([SERVER]))
-    identity = Identity(identity_root, OWNER)
+    identity = Identity(
+        identity_root,
+        OWNER,
+        lifecycle_config=identity_root / "lifecycle-settings.json",
+    )
     engine = StubEngine()
     with socket.socket() as temporary:
         temporary.bind(("127.0.0.1", 0))
@@ -147,9 +151,9 @@ def test_local_readiness_tracks_identity_withdrawal_without_api_call(
     while not healthcheck.healthy() and time.monotonic() < deadline:
         time.sleep(0.01)
     assert healthcheck.healthy()
-    marker = json.loads((root / "current.json").read_text())
-    marker["state"] = "UNAVAILABLE"
-    (root / "current.json").write_text(json.dumps(marker))
+    marker = json.loads((root / "owner-report.json").read_text())
+    marker["ready"] = False
+    (root / "owner-report.json").write_text(json.dumps(marker))
     deadline = time.monotonic() + 3
     while healthcheck.healthy() and time.monotonic() < deadline:
         time.sleep(0.01)
@@ -171,16 +175,20 @@ def test_network_listener_requires_explicit_complete_config(
         "transport": "mtls",
         "listen_host": "0.0.0.0",
         "listen_port": 18487,
+        "certificate_lifecycle_config": str(root / "explicit-owner-settings.json"),
     }
     path = root / "transport.json"
     path.write_text(json.dumps(config))
-    assert Transport.environment() == Transport("mtls", root)
+    assert Transport.environment() == Transport(
+        "mtls", root, lifecycle_config=root / "explicit-owner-settings.json"
+    )
     for field, value in (
         ("transport", "http"),
         ("listen_port", True),
         ("listen_port", 0),
         ("listen_host", "https://other"),
         ("schema_version", True),
+        ("certificate_lifecycle_config", "relative.json"),
         ("model", "not-transport-configuration"),
     ):
         path.write_text(json.dumps({**config, field: value}))

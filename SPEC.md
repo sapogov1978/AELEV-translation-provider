@@ -16,7 +16,7 @@ Standalone-веса, downloader и native inference runtime запрещены �
 
 Для независимо размещаемых worker/provider используется HTTP/1.1 по HTTPS/mTLS
 с явным `transport.json` и точными SPIFFE workload identities по
-[ADR-0003](docs/adr/00-PROVIDER-20261113-0003-independent-mtls-transport.md).
+[ADR-0004](docs/adr/00-PROVIDER-20261124-0004-owner-managed-mtls-lifecycle.md).
 Прежний Unix socket `/run/aelev-translator/translator.sock` сохраняется как
 совместимость. Неверная/неполная сетевая конфигурация не включает UDS.
 `POST /v1/translate` принимает ровно
@@ -57,6 +57,16 @@ Opaque v1 не передаёт job/domain identity, поэтому provider н�
 
 ## Transport, credentials и readiness
 
+mTLS uses owner-managed `pem-files-v1` and immutable five-field identity policy.
+The explicit generic transport setting `certificate_lifecycle_config` names a
+trusted read-only existing `{consumer_owner,report,certificates}` settings file.
+The complete fresh owner report binds actual leaf hashes/expiry, ready and
+renewal_healthy, checked_at<=180 seconds, finite nonfuture last_success_at and
+>30-day leaf/CA runway. No filename or certificate ID is inferred. Own key/chain,
+purpose, exact URI and session-context checks remain; withdrawn/stale evidence
+blocks use. Production requires an approved external issuer, without admitting
+local CA or user LaunchAgent. No token, model or dependency change is introduced.
+
 Runtime сохраняет Python 3.13.7 и Debian Bookworm сборочного слоя, но получает
 только закреплённое окружение приложения. Poetry и его сборочные зависимости,
 pip и setuptools в runtime не включаются. Сборка и тесты сохраняют Poetry 2.2.1.
@@ -76,6 +86,8 @@ live smoke. В UDS-режиме Docker healthcheck обращается к то�
 identity, без ключа клиента и upstream-запроса.
 
 ## Исполнение, cache и release admission
+
+Current owner-PKI source review is [recorded separately](docs/audit/runtime-security-20261124.md); historical native-image evidence is not qualification of the rebuilt image.
 
 Допуск CVE привязан к [рассмотренному профилю](security/runtime-profile.json)
 и [проверяемым условиям каждой находки](docs/audit/runtime-security-20261111.md).

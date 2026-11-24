@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-11-24: mTLS перешёл на существующий owner-managed `pem-files-v1` и свежую полную ADR-0166 lifecycle-квитанцию. Явный generic `certificate_lifecycle_config` в transport.json сохраняет opaque-рецепт без env/command/entrypoint overrides. Точные URI, key/chain/EKU, горячая перечитка и запрет dispatch старой сессии сохраняются; model/prompt/dependency locks и opaque v1 неизменны. Новые TLS tests используют только ephemeral PKI; новый source/image требует отдельного security допуска.
+
 - 2026-11-13: подписанный v0.2.1 прошёл обе native security-проверки, 77 arm64 tests и 20 новых переводов через mTLS с отдельным смысловым review. Полная опись сохраняет неуспешный startup до inference, rejected v0.2.0, raw findings и незакрытые signed-worker/identity/physical/platform gates; рабочие очереди не возобновлялись.
 
 - 2026-11-13: выпущенный v0.2.0 не допущен по качеству: ручной review нашёл добавленную связь между числами в одном из 20 переводов. Отдельный 503 и единственный повтор сохранены. Кандидат v0.2.1 закрепляет prompt v2 с запретом добавлять subset/overlap/total и сохранять неоднозначность; модель и opaque API не меняются. Известная ошибка усилена в corpus gate, который не заменяет смысловую проверку. Provider-local diagnostics различают безопасные HTTP/code и transport class без ключей, headers, сообщений и текста; opaque ошибки сохранены.

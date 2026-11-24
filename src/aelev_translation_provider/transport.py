@@ -17,6 +17,7 @@ class Transport:
     root: Path
     host: str = "0.0.0.0"
     port: int = 18487
+    lifecycle_config: Path | None = None
 
     @classmethod
     def environment(cls) -> Transport:
@@ -36,16 +37,30 @@ class Transport:
             value = object_value(read_file(path, 4096))
             if (
                 set(value)
-                != {"schema_version", "transport", "listen_host", "listen_port"}
+                != {
+                    "schema_version",
+                    "transport",
+                    "listen_host",
+                    "listen_port",
+                    "certificate_lifecycle_config",
+                }
                 or type(value["schema_version"]) is not int
                 or value["schema_version"] != 1
                 or value["transport"] != "mtls"
                 or not isinstance(value["listen_host"], str)
                 or type(value["listen_port"]) is not int
                 or not 1024 <= value["listen_port"] <= 65535
+                or not isinstance(value["certificate_lifecycle_config"], str)
+                or not Path(value["certificate_lifecycle_config"]).is_absolute()
             ):
                 raise ValueError
             ipaddress.ip_address(value["listen_host"])
-            return cls("mtls", root, value["listen_host"], value["listen_port"])
+            return cls(
+                "mtls",
+                root,
+                value["listen_host"],
+                value["listen_port"],
+                Path(value["certificate_lifecycle_config"]),
+            )
         except (OSError, ValueError, TypeError, IdentityError):
             raise RuntimeError("PROVIDER_TRANSPORT_CONFIG_INVALID") from None

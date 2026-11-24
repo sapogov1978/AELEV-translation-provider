@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import hashlib
 import http.client
 import json
 import socket
@@ -12,7 +13,6 @@ import threading
 import time
 import weakref
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -20,7 +20,11 @@ import pytest
 from fastapi import FastAPI
 from tls_fixtures import CLIENT, OWNER, SERVER, Authority, delivered, openssl
 
-from aelev_translation_provider.tls_identity import Identity, IdentityError
+from aelev_translation_provider.tls_identity import (
+    LIFECYCLE_ENV,
+    Identity,
+    IdentityError,
+)
 from aelev_translation_provider.tls_server import configured_server
 
 
@@ -35,14 +39,14 @@ def test_delivered_leaf_is_independently_verified_and_rotates(
     root = tmp_path / "identity"
     cert, key = authority.leaf([SERVER])
     delivered(root, authority, cert, key)
-    identity = Identity(root, OWNER)
+    identity = Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json")
     context = identity.current()
     replacement = authority.leaf([SERVER])
     delivered(root, authority, *replacement)
     assert identity.current() is not context
-    marker = json.loads((root / "current.json").read_text())
-    marker["updated_at"] = (datetime.now(UTC) - timedelta(seconds=21)).isoformat()
-    (root / "current.json").write_text(json.dumps(marker))
+    marker = json.loads((root / "owner-report.json").read_text())
+    marker["checked_at"] = time.time() - 181
+    (root / "owner-report.json").write_text(json.dumps(marker))
     assert not identity.available()
 
 
@@ -52,7 +56,9 @@ def test_same_ca_wrong_missing_or_multiple_uris_are_not_owned_identity(
 ) -> None:
     root = tmp_path / "identity"
     delivered(root, authority, *authority.leaf(names))
-    assert not Identity(root, OWNER).available()
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
 
 
 def test_metadata_cannot_hide_wrong_issuer_expiry_or_byte_changes(
@@ -61,26 +67,29 @@ def test_metadata_cannot_hide_wrong_issuer_expiry_or_byte_changes(
     root = tmp_path / "identity"
     expired = authority.leaf([SERVER], expired=True)
     delivered(root, authority, *expired)
-    assert not Identity(root, OWNER).available()
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
     other = Authority(tmp_path / "other")
     delivered(root, authority, *other.leaf([SERVER]))
-    assert not Identity(root, OWNER).available()
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
     delivered(root, authority, *authority.leaf([SERVER]))
-    identity = Identity(root, OWNER)
+    identity = Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json")
     identity.current()
-    marker = json.loads((root / "current.json").read_text())
-    (root / "generations" / marker["generation"] / "tls.pem").write_bytes(b"changed")
+    (root / "server.crt").write_bytes(b"changed")
     assert not identity.available()
 
 
-def test_policy_and_pointer_cannot_expand_scope_or_fall_back_to_pem(
+def test_policy_and_lifecycle_cannot_expand_scope_or_use_last_good_report(
     tmp_path: Path, authority: Authority
 ) -> None:
     root = tmp_path / "identity"
     delivered(root, authority, *authority.leaf([SERVER]))
-    identity = Identity(root, OWNER)
+    identity = Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json")
     identity.current()
-    (root / "current.json").unlink()
+    (root / "owner-report.json").unlink()
     assert not identity.available()
     with pytest.raises(IdentityError):
         identity.current()
@@ -110,7 +119,12 @@ def running(
     with socket.socket() as temporary:
         temporary.bind(("127.0.0.1", 0))
         port = temporary.getsockname()[1]
-    server = configured_server(app, Identity(root, OWNER), "127.0.0.1", port)
+    server = configured_server(
+        app,
+        Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json"),
+        "127.0.0.1",
+        port,
+    )
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     try:
@@ -192,7 +206,9 @@ def test_encrypted_key_is_rejected_without_interactive_password_input(
     )
     root = tmp_path / "identity"
     delivered(root, authority, cert, encrypted)
-    assert not Identity(root, OWNER).available()
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
 
 
 def test_no_sni_still_requires_exact_client_identity(
@@ -219,9 +235,9 @@ def test_existing_connection_does_not_dispatch_after_identity_withdrawal(
         first = connection.getresponse()
         first.read()
         assert first.status == 200
-        marker = json.loads((root / "current.json").read_text())
-        marker["state"] = "UNAVAILABLE"
-        (root / "current.json").write_text(json.dumps(marker))
+        marker = json.loads((root / "owner-report.json").read_text())
+        marker["ready"] = False
+        (root / "owner-report.json").write_text(json.dumps(marker))
         connection.request("POST", "/v1/infer", body=b"{}")
         blocked = connection.getresponse()
         assert blocked.status == 503
@@ -238,7 +254,9 @@ def test_client_identity_is_verified_for_its_actual_tls_role(
 ) -> None:
     root = tmp_path / "client"
     delivered(root, authority, *authority.leaf([CLIENT]), own=CLIENT)
-    context = Identity(root, OWNER, "client").current()
+    context = Identity(
+        root, OWNER, "client", lifecycle_config=root / "lifecycle-settings.json"
+    ).current()
     assert context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname
 
 
@@ -293,9 +311,9 @@ def test_fresh_context_cannot_use_last_good_generation_after_withdrawal(
     root, port, calls = running
     client = authority.leaf([CLIENT])
     assert request(port, authority, *client) == 200
-    marker = json.loads((root / "current.json").read_text())
-    marker["state"] = "UNAVAILABLE"
-    (root / "current.json").write_text(json.dumps(marker))
+    marker = json.loads((root / "owner-report.json").read_text())
+    marker["renewal_healthy"] = False
+    (root / "owner-report.json").write_text(json.dumps(marker))
     with pytest.raises((OSError, http.client.HTTPException)):
         request(port, authority, *client)
     assert calls == ["status"]
@@ -381,3 +399,166 @@ def test_callback_context_survives_hrr_gc_and_identity_renewal(
         assert len(callbacks) >= attempt + 1
         assert references[0]() is not None
     assert calls == ["status", "status"]
+
+
+def test_owner_pem_production_receiver_requires_explicit_lifecycle_binding(
+    tmp_path: Path, authority: Authority, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    policy = json.loads((root / "identity.json").read_text())
+    policy["environment"] = "production"
+    (root / "identity.json").write_text(json.dumps(policy))
+    monkeypatch.delenv(LIFECYCLE_ENV, raising=False)
+    with pytest.raises(IdentityError):
+        Identity(root, OWNER)
+    monkeypatch.setenv(LIFECYCLE_ENV, "relative-settings.json")
+    with pytest.raises(IdentityError):
+        Identity(root, OWNER)
+    monkeypatch.setenv(LIFECYCLE_ENV, str(root / "lifecycle-settings.json"))
+    # This tests the receiver only, not approval of a production issuer.
+    assert Identity(root, OWNER).available()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("schema_version", True),
+        ("owner", "another-owner"),
+        ("consumer_owner", "another-consumer"),
+        ("ready", False),
+        ("renewal_healthy", False),
+        ("checked_at", True),
+        ("checked_at", float("nan")),
+        ("checked_at", float("inf")),
+        ("checked_at", 10**1000),
+        ("last_success_at", False),
+        ("last_success_at", float("nan")),
+        ("certificates", []),
+    ],
+)
+def test_bad_or_foreign_lifecycle_receipt_blocks_current_material(
+    tmp_path: Path, authority: Authority, field: str, value: object
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    identity = Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json")
+    assert identity.available()
+    report = json.loads((root / "owner-report.json").read_text())
+    report[field] = value
+    (root / "owner-report.json").write_text(json.dumps(report))
+    assert not identity.available()
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", "foreign-leaf"),
+        ("healthy", False),
+        ("certificate_sha256", "0" * 64),
+        ("certificate_expires_at", 0),
+        ("ca_expires_at", 0),
+    ],
+)
+def test_report_must_bind_actual_complete_healthy_leaf_set(
+    tmp_path: Path, authority: Authority, field: str, value: object
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    report = json.loads((root / "owner-report.json").read_text())
+    report["certificates"][0][field] = value
+    (root / "owner-report.json").write_text(json.dumps(report))
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
+
+
+def test_complete_owner_declared_inventory_accepts_no_missing_or_duplicate_id(
+    tmp_path: Path, authority: Authority
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    extra, _ = authority.leaf([CLIENT])
+    config = root / "lifecycle-settings.json"
+    settings = json.loads(config.read_text())
+    settings["certificates"]["second-owner-leaf"] = str(extra)
+    config.write_text(json.dumps(settings))
+    report_path = root / "owner-report.json"
+    report = json.loads(report_path.read_text())
+    second = dict(report["certificates"][0])
+    second["id"] = "second-owner-leaf"
+    second["certificate_sha256"] = hashlib.sha256(extra.read_bytes()).hexdigest()
+    expiry = openssl("x509", "-in", str(extra), "-noout", "-enddate").split("=", 1)[1]
+    second["certificate_expires_at"] = ssl.cert_time_to_seconds(expiry)
+    report["certificates"].append(second)
+    report_path.write_text(json.dumps(report))
+    identity = Identity(root, OWNER, lifecycle_config=config)
+    assert identity.available()
+    original = report["certificates"][0]
+    report["certificates"] = [original, original]
+    report_path.write_text(json.dumps(report))
+    assert not identity.available()
+    report["certificates"] = [original]
+    report_path.write_text(json.dumps(report))
+    assert not identity.available()
+
+
+def test_symlinked_public_lifecycle_report_is_not_accepted(
+    tmp_path: Path, authority: Authority
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    report = root / "owner-report.json"
+    candidate = root / "other-report.json"
+    report.rename(candidate)
+    report.symlink_to(candidate)
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
+
+
+def test_fresh_report_does_not_replace_context_or_require_recent_last_success(
+    tmp_path: Path, authority: Authority
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    identity = Identity(root, OWNER, lifecycle_config=root / "lifecycle-settings.json")
+    context = identity.current()
+    report = json.loads((root / "owner-report.json").read_text())
+    report["checked_at"] = time.time()
+    report["last_success_at"] = time.time() - 86400
+    (root / "owner-report.json").write_text(json.dumps(report))
+    assert identity.current() is context
+    report["last_success_at"] = time.time() + 86400
+    (root / "owner-report.json").write_text(json.dumps(report))
+    assert not identity.available()
+
+
+def test_lifecycle_binding_is_immutable_and_must_cover_owned_leaf(
+    tmp_path: Path, authority: Authority
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    config = root / "lifecycle-settings.json"
+    identity = Identity(root, OWNER, lifecycle_config=config)
+    assert identity.available()
+    value = json.loads(config.read_text())
+    value["consumer_owner"] = "another-consumer"
+    config.write_text(json.dumps(value))
+    assert not identity.available()
+    value["certificates"] = {"foreign-leaf": str(authority.cert)}
+    config.write_text(json.dumps(value))
+    with pytest.raises(IdentityError):
+        Identity(root, OWNER, lifecycle_config=config)
+
+
+def test_mismatched_private_key_is_not_hidden_by_healthy_report(
+    tmp_path: Path, authority: Authority
+) -> None:
+    root = tmp_path / "identity"
+    delivered(root, authority, *authority.leaf([SERVER]))
+    _, other_key = authority.leaf([SERVER])
+    (root / "server.key").write_bytes(other_key.read_bytes())
+    assert not Identity(
+        root, OWNER, lifecycle_config=root / "lifecycle-settings.json"
+    ).available()
