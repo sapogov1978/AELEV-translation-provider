@@ -1,5 +1,7 @@
 # Repository Instructions
 
+Keep README.md linked to the local documentation map in INDEX.md and to https://github.com/sapogov1978/aelev/blob/main/docs/encyclopedia/translation-provider.md. Retain this repository's normative and operational documentation with every release. Use the documentation from the exact release commit; AELEV's encyclopedia pins source snapshots that may predate this checkout and is neither a substitute for local release documentation nor a build/runtime input.
+
 Read README.md, SPEC.md, USER_MANUAL.md, applicable accepted ADRs, the opaque
 contract and provider.lock.json before edits. This repository owns translation
 implementation, model/runtime artifacts, prompt, cache and image healthcheck.

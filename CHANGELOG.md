@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-11-28: README и локальная карта INDEX.md связаны с карточкой Translation Provider в энциклопедии AELEV; AGENTS.md закрепляет сохранение ссылок и собственных документов выпуска. Зеркало версионировано исходным commit, не подменяет локальные документы и не является зависимостью сборки или работы. SPEC, руководства, ADR и контракты сохранены. Оценка до правки — 3–5 минут на навигацию и проверку ссылок.
+
 - 2026-11-28: keep generated Graphify graphs, query memory and caches local
   under ignored `graphify-out/`; no runtime, model or contract change.
 

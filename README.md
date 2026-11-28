@@ -1,5 +1,7 @@
 # AELEV Translation Provider
 
+Документация: [локальная карта выпуска](INDEX.md) и [карточка провайдера в энциклопедии AELEV](https://github.com/sapogov1978/aelev/blob/main/docs/encyclopedia/translation-provider.md). Энциклопедия хранит снимки по исходным commit; документация конкретного выпуска остаётся в этом репозитории.
+
 Active network identity uses [ADR-0004 owner-managed mTLS](docs/adr/00-PROVIDER-20261124-0004-owner-managed-mtls-lifecycle.md): explicit `pem-files-v1`, exact peer URI and the existing fresh owner lifecycle report. No identity agent is required. Historical releases below retain their original evidence; changed source needs a newly qualified image.
 
 Signed [v0.2.1](docs/audit/provider-release-v0.2.1-20261113.md) passed both native
