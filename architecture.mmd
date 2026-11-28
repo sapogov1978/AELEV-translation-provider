@@ -1,8 +1,8 @@
 flowchart LR
-    W[Translator worker] -->|POST /v1/translate<br/>UDS only| A[Provider FastAPI]
+    W[Translator worker] -->|POST /v1/translate<br/>Unix socket or HTTPS/mTLS| A[Translation Provider]
     K[provider.lock.json] --> A
     P[Domain-preserving prompt] --> A
     S[Provider API secret] --> A
     A -->|bounded HTTPS POST| O[OpenAI Responses API]
-    H[Image HEALTHCHECK] -->|GET /healthz<br/>UDS only| A
+    H[Image HEALTHCHECK] --> A
     A -. translated text + bounded warnings .-> W

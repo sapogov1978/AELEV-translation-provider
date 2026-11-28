@@ -7,13 +7,16 @@
 | Вопрос | Где искать |
 |---|---|
 | Что является продуктом | `README.md`, `SPEC.md` |
-| Как собирать, выпускать и откатывать | `USER_MANUAL.md` |
-| Граница с Translator | `contracts/opaque-translation-v1.json`, `contract.py`, `app.py` |
+| Как собрать и подключить провайдер | `USER_MANUAL.md` |
+| Как выпустить новую версию | `docs/releases.md` |
+| Контракт `POST /v1/translate` | `contracts/opaque-translation-v1.json`, `src/aelev_translation_provider/contract.py`, `src/aelev_translation_provider/app.py` |
 | API-исполнение и cache | `src/aelev_translation_provider/engine.py` |
 | Модель и execution profile | `provider.lock.json` |
 | Domain-preserving instructions | `prompts/domain-preserving-translation-v1.txt` |
 | Readiness и запуск | `__main__.py`, `healthcheck.py`, `Dockerfile` |
 | Ключевые решения | `docs/adr/INDEX.md` |
 | Открытые admission gates | `TASKS.md` |
-| История standalone-выбора | `PROVENANCE.md`, `docs/audit/model-selection/` |
+| История standalone-выбора | `PROVENANCE.md`, [архив эксперимента AELEV](https://github.com/sapogov1978/aelev/blob/main/docs/reports/audit/INDEX.md#translation-provider) |
 | Автоматические проверки | `test/`, `.github/workflows/` |
+
+[Выпуски и результаты проверок](docs/releases.md).
