@@ -1,5 +1,7 @@
 # Changelog
 
+- 2026-11-28 — из security-ветки перенесено исправление проверки CVE. Удалено ошибочное сопоставление `CVE-2026-76844` с `zlib1g`. Находки с уровнем HIGH или CRITICAL по этому идентификатору теперь блокируют проверку, а отдельное правило для `CVE-2026-85091` сохраняется. Обновлён SHA-256 проверяющего скрипта и добавлены регрессионные тесты. [Исходный отчёт](https://github.com/sapogov1978/AELEV-translation-provider/blob/cc7600d1191c202290706f2692fd9d45c9e01567/docs/audit/runtime-security-rule-correction-20261121.md)
+
 - 2026-11-28 — добавлен pre-commit для локального Graphify и синхронизации хранилища RMS `AELEVTranslationProvider`.
 
 - 2026-11-28 — README, схема и руководство объясняют, как Translation Provider изолирует реализацию перевода от Translator. Translator ведёт задания Kafka, публикует результаты и вызывает провайдер через `POST /v1/translate`. [История выпусков](docs/releases.md)

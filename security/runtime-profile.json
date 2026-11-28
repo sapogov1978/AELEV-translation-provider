@@ -38,7 +38,7 @@
     "uvicorn": "0.35.0"
   },
   "gate_sources_sha256": {
-    "tools/provider_security.py": "3aaa2da1a623de6b4024ae96a672e42cef2933be771b3c540a479fa858c2e010",
+    "tools/provider_security.py": "ff926352e0caeea56623b56225e882bf2c80043530131b7be315d86d02f92d29",
     "tools/runtime_surface_probe.py": "3098484a38737b792fb4bba86e1b6430dda456ac152d3f51e01757f36cc81046"
   }
 }

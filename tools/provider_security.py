@@ -279,13 +279,6 @@ _RULES: dict[str, tuple[set[str], str, str]] = {
         "No privileged ACL caller; libacl is not loaded and application/native "
         "imports contain no affected ACL or dynamic native/process APIs.",
     ),
-    "CVE-2026-76844": (
-        {"zlib1g"},
-        "vulnerable_code_not_in_execute_path",
-        "The provider does not call the affected gz* file-write API. Reviewed "
-        "application sources exclude dynamic native/process APIs and native imports "
-        "contain no gzopen/gzdopen/gzwrite/gzprintf/gzvprintf/gzclearerr.",
-    ),
     "CVE-2026-85091": (
         {"zlib1g"},
         "vulnerable_code_not_in_execute_path",
