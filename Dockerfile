@@ -60,7 +60,6 @@ RUN /usr/local/bin/python -m pip uninstall --yes pip setuptools \
 COPY --chown=10001:10001 --chmod=0444 provider.lock.json ./provider.lock.json
 COPY --chown=10001:10001 prompts ./prompts
 COPY --chown=10001:10001 src ./src
-COPY --chown=10001:10001 --chmod=0444 THIRD_PARTY_NOTICES.md ./THIRD_PARTY_NOTICES.md
 RUN chmod 0555 ./prompts && chmod 0444 ./prompts/*.txt
 USER 10001:10001
 RUN python -m aelev_translation_provider verify-config

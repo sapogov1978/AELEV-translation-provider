@@ -13,5 +13,4 @@
 | GHCR publication | [Publishing Docker images](https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images) | Digest publication |
 | Image signature | [Sigstore Cosign](https://docs.sigstore.dev/cosign/signing/signing_with_containers/) | Keyless signature exact digest |
 
-Исторические pinned-ссылки standalone-эксперимента сохранены в
-`docs/audit/model-selection/` и не являются active runtime guidance.
+Исторические pinned-ссылки standalone-эксперимента сохранены в [архив эксперимента AELEV](https://github.com/sapogov1978/aelev/blob/main/docs/reports/audit/INDEX.md#translation-provider) и не являются active runtime guidance.

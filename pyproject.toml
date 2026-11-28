@@ -29,7 +29,6 @@ testpaths = ["test"]
 [tool.ruff]
 target-version = "py313"
 line-length = 88
-exclude = ["docs/audit"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

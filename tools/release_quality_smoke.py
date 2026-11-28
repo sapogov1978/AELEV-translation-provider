@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
-CORPUS = ROOT / "docs/audit/model-selection/cases.json"
+CORPUS = ROOT / "test/fixtures/translation-quality-cases.json"
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):

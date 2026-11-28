@@ -1,9 +1,30 @@
 # Changelog
 
+- 2026-11-28 — README и руководство объясняют, как Translation Provider изолирует реализацию перевода от Translator. Задания Kafka и публикация результатов относятся к Translator.
+
+- 2026-11-28 — руководство описывает автономный запуск контейнера по Unix-сокету и HTTPS. Подключение к очередям и сборка инсталляции относятся к документации установщика и Translator.
+
+- 2026-11-28 — опубликован и проверен подписанный v0.2.2 для AMD64 и ARM64. Три контрольных перевода через OpenAI по HTTPS/mTLS выполнены на точном ARM64-образе. [Результаты выпуска](docs/releases.md#v022)
+
+- 2026-11-28 — руководство пользователя описывает первый запуск одного контейнера, перевод, подключение приложения и диагностику ошибок. Публикация образов описана в документации выпуска, а настройка сетевых сертификатов — в руководстве Platform Infrastructure.
+
+- 2026-11-28 — `.env.example` содержит одну строку `OPENAI_API_KEY` для создания локального файла ключа. Руководство оператора описывает создание и автоматическое подключение файла, команды запуска и проверку состояния контейнера при локальном и отдельном сетевом размещении.
+
+- 2026-11-28 — удалён дублирующий THIRD_PARTY_NOTICES.md и его копирование в образ. Состав зависимостей описывают poetry.lock и SBOM образа.
+
+- 2026-11-28 — в TASKS.md отдельно указаны подтверждённые сборка и запуск провайдера, проверка сетевого подключения, подписанный worker и полный clean-room инфраструктуры. Пункт следующего выпуска относится к точному образу с PEM-сертификатами.
+
+- 2026-11-28 — README приведён к общему формату AELEV. Ссылки на документы и история выпусков доступны в профильных файлах.
+
+- 2026-11-28 — отчёты аудита перенесены в архив AELEV. Локальные проверки используют файлы этого репозитория. Сведения о проверенных выпусках собраны в [docs/releases.md](docs/releases.md).
+
+- 2026-11-28 — ADR-0005 сводит действующие требования к непрозрачному порту, mTLS и выпуску Translation Provider. ADR-0001 и ADR-0003 полностью заменены и перенесены в архив с сохранением текста решений. Зафиксировано правило замены целого ADR или раздела с существующим заголовком. В PROVENANCE.md уточнено происхождение TLS-кода.
+
+- 2026-11-28: Markdown-документация приведена к правилу AELEV «один абзац на одну физическую строку».
+
 - 2026-11-28: README и локальная карта INDEX.md связаны с карточкой Translation Provider в энциклопедии AELEV; AGENTS.md закрепляет сохранение ссылок и собственных документов выпуска. Зеркало версионировано исходным commit, не подменяет локальные документы и не является зависимостью сборки или работы. SPEC, руководства, ADR и контракты сохранены. Оценка до правки — 3–5 минут на навигацию и проверку ссылок.
 
-- 2026-11-28: keep generated Graphify graphs, query memory and caches local
-  under ignored `graphify-out/`; no runtime, model or contract change.
+- 2026-11-28: keep generated Graphify graphs, query memory and caches local under ignored `graphify-out/`; no runtime, model or contract change.
 
 - 2026-11-24: mTLS перешёл на существующий owner-managed `pem-files-v1` и свежую полную ADR-0166 lifecycle-квитанцию. Явный generic `certificate_lifecycle_config` в transport.json сохраняет opaque-рецепт без env/command/entrypoint overrides. Точные URI, key/chain/EKU, горячая перечитка и запрет dispatch старой сессии сохраняются; model/prompt/dependency locks и opaque v1 неизменны. Новые TLS tests используют только ephemeral PKI; новый source/image требует отдельного security допуска.
 
@@ -32,62 +53,29 @@
 
 ## Unreleased
 
-- Bound the tagged `v0.1.0` image to its own 20/20 UDS smoke, reviewed raw
-  translations and tag-identity signature, SBOM and provenance receipts;
-  retained the earlier image's quality report as separate historical evidence.
-- Repaired the historical standalone quality report's alternates link to its
-  immutable source commit after retirement of the active standalone artifact.
-- Recorded the 2026-11-10 exact OpenAI image UDS quality evaluation: 20/20
-  contract/literal checks and explicit semantic review; platform clean-room
-  admission remains separate.
-- Quality smoke requires an immutable image reference, persists partial/failure
-  evidence, and optionally records the repository corpus opaque exchanges for
-  semantic review without provider credentials or upstream headers.
-- Provider release publishes one signed multi-platform index for
-  `linux/amd64` and `linux/arm64`, so the immutable digest is directly runnable
-  on hosted Linux and Apple Silicon Docker without emulation.
-- Removed the standalone model, weight downloader and native `llama.cpp` runtime
-  from the active build and image.
-- Added a lock-pinned OpenAI Responses API client using `gpt-6.1-sol` over
-  direct HTTPS with system CA verification.
-- Added a digest-pinned domain-preserving prompt, full-segment language context,
-  `store=false`, strict structured output and bounded opaque failures.
-- Added an ignored `.env.local` API-key placeholder; no credential is committed,
-  printed, sent in the Docker build context or required by offline validation
-  and image build.
-- Kept opaque UDS v1 unchanged; the prepared Platform compute recipe leaves the
-  local API key as the only missing runtime input before a bounded live check.
-- Switched the provider release to an ephemeral GitHub-hosted Ubuntu 24.04 x86_64
-  runner, reclaiming unused preinstalled SDK space and disabling the oversized
-  release cache; self-hosted infrastructure is now only an evidence-driven
-  fallback.
-- Published the first verified Linux amd64 provider image with SBOM, provenance,
-  keyless signature and an immutable digest artifact.
-- Added a bounded GitHub-hosted quality gate that exercises the exact release
-  digest over the approved 20-case synthetic corpus through the opaque UDS and
-  emits output hashes without user data.
-- Quality drift diagnostics may print the expected and actual text only for the
-  repository-owned synthetic corpus; arbitrary or user-provided text remains
-  excluded from workflow evidence and logs.
-- The quality gate completes the entire bounded corpus before reporting all
-  synthetic baseline drifts, avoiding one rerun per diagnostic difference.
-- Reviewed two release-specific, semantically equivalent synthetic outputs in a
-  digest-bound allowlist; the historical baseline, literal checks and all other
-  exact comparisons remain unchanged.
-- The exact signed provider release passed all 20 approved synthetic quality
-  cases on a fresh GitHub-hosted runner and emitted hash-only PASS evidence.
+- Bound the tagged `v0.1.0` image to its own 20/20 UDS smoke, reviewed raw translations and tag-identity signature, SBOM and provenance receipts; retained the earlier image's quality report as separate historical evidence.
+- Repaired the historical standalone quality report's alternates link to its immutable source commit after retirement of the active standalone artifact.
+- Recorded the 2026-11-10 exact OpenAI image UDS quality evaluation: 20/20 contract/literal checks and explicit semantic review; platform clean-room admission remains separate.
+- Quality smoke requires an immutable image reference, persists partial/failure evidence, and optionally records the repository corpus opaque exchanges for semantic review without provider credentials or upstream headers.
+- Provider release publishes one signed multi-platform index for `linux/amd64` and `linux/arm64`, so the immutable digest is directly runnable on hosted Linux and Apple Silicon Docker without emulation.
+- Removed the standalone model, weight downloader and native `llama.cpp` runtime from the active build and image.
+- Added a lock-pinned OpenAI Responses API client using `gpt-6.1-sol` over direct HTTPS with system CA verification.
+- Added a digest-pinned domain-preserving prompt, full-segment language context, `store=false`, strict structured output and bounded opaque failures.
+- Added an ignored `.env.local` API-key placeholder; no credential is committed, printed, sent in the Docker build context or required by offline validation and image build.
+- Kept opaque UDS v1 unchanged; the prepared Platform compute recipe leaves the local API key as the only missing runtime input before a bounded live check.
+- Switched the provider release to an ephemeral GitHub-hosted Ubuntu 24.04 x86_64 runner, reclaiming unused preinstalled SDK space and disabling the oversized release cache; self-hosted infrastructure is now only an evidence-driven fallback.
+- Published the first verified Linux amd64 provider image with SBOM, provenance, keyless signature and an immutable digest artifact.
+- Added a bounded GitHub-hosted quality gate that exercises the exact release digest over the approved 20-case synthetic corpus through the opaque UDS and emits output hashes without user data.
+- Quality drift diagnostics may print the expected and actual text only for the repository-owned synthetic corpus; arbitrary or user-provided text remains excluded from workflow evidence and logs.
+- The quality gate completes the entire bounded corpus before reporting all synthetic baseline drifts, avoiding one rerun per diagnostic difference.
+- Reviewed two release-specific, semantically equivalent synthetic outputs in a digest-bound allowlist; the historical baseline, literal checks and all other exact comparisons remain unchanged.
+- The exact signed provider release passed all 20 approved synthetic quality cases on a fresh GitHub-hosted runner and emitted hash-only PASS evidence.
 
 ## 2026-11-06
 
-- Provider выделен из исторического дерева `translator-service` в отдельный
-  продукт с сохранением Git-истории provider-specific реализации.
-- Kafka, PostgreSQL, operator API, очередь, publisher и consumer-specific код
-  удалены из provider; граница сведена к opaque HTTP v1 поверх Unix socket.
-- Веса Index Translate 9B, `llama.cpp`, prompt, cache, lock, downloader и
-  healthcheck закреплены за provider image и не раскрываются Translator.
-- Добавлены нормативная спецификация, операторский manual, ADR, contract
-  schema, provenance и официальные ссылки производителей.
-- Добавлены CI и подписываемый GHCR release с SBOM/provenance; production
-  admission по mutable tag запрещён.
-- Runtime image содержит официальные Apache-2.0 и llama.cpp MIT license texts;
-  неподтверждённая CPU-архитектура явно не считается поддерживаемой.
+- Provider выделен из исторического дерева `translator-service` в отдельный продукт с сохранением Git-истории provider-specific реализации.
+- Kafka, PostgreSQL, operator API, очередь, publisher и consumer-specific код удалены из provider; граница сведена к opaque HTTP v1 поверх Unix socket.
+- Веса Index Translate 9B, `llama.cpp`, prompt, cache, lock, downloader и healthcheck закреплены за provider image и не раскрываются Translator.
+- Добавлены нормативная спецификация, операторский manual, ADR, contract schema, provenance и официальные ссылки производителей.
+- Добавлены CI и подписываемый GHCR release с SBOM/provenance; production admission по mutable tag запрещён.
+- Runtime image содержит официальные Apache-2.0 и llama.cpp MIT license texts; неподтверждённая CPU-архитектура явно не считается поддерживаемой.

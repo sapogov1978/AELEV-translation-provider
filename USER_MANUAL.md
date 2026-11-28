@@ -1,150 +1,168 @@
-# Руководство оператора AELEV Translation Provider
+# Руководство пользователя AELEV Translation Provider
 
-## Текущее состояние
+## Что умеет провайдер
 
-Provider переведён на OpenAI Responses API. Локальная реализация и тесты не
-запускают container и не вызывают API. Compute recipe предоставляет provider
-исходящий HTTPS-доступ. Действующий API key предоставляется отдельно для каждой
-установки. Проверка от 2026-11-10 подтвердила доступ и 20-case bounded live smoke
-точного опубликованного image; она не заменяет допуск новой установки. Для
-исторического v0.1.1 выполнена отдельная
-[проверка exact release](docs/audit/provider-release-v0.1.1-20261111.md) с новым
-live-запуском, проверкой смысла, обеих native-архитектур и UDS-пары.
+Translator читает задания из Kafka и вызывает Translation Provider через `POST /v1/translate`. Провайдер получает текст и языки, обращается к модели через OpenAI Responses API и возвращает перевод в HTTP-ответе. Очереди и публикация результатов принадлежат Translator.
+
+На вход подаётся текст длиной до 12 000 символов после удаления пробелов по краям. Провайдер принимает один сегмент за запрос и возвращает перевод и предупреждения в том же ответе. Приложение выбирает источник текста и место сохранения перевода.
 
 ## Что должен подготовить оператор
 
-1. Локально заменить `REPLACE_WITH_OPENAI_API_KEY` в игнорируемом
-   `.env.local`. Не передавать key в чат и не коммитить файл.
-2. Для runtime смонтировать этот же `.env.local` только для чтения как
-   `/run/secrets/provider/credential.env`; provider принимает единственную
-   строку `OPENAI_API_KEY=...` и не раскрывает её Translator.
+Установите Docker Engine на Linux или Docker Desktop на macOS. На машине, где будет работать контейнер, понадобится исходный репозиторий, ключ OpenAI с доступом к модели выбранной версии и исходящее HTTPS-подключение к `api.openai.com`. Все команды первого запуска выполняются в терминале этой машины.
 
-Корневая инфраструктура не владеет API key, model ID, prompt или
-предметными данными. Она предоставляет только generic provider secret mount и
-исходящее сетевое подключение.
-
-## Независимый сетевой запуск
-
-Worker и provider получают раздельные локальные TLS-каталоги и собственные ключи.
-Provider читает `/run/secrets/compute-provider/transport.json`:
-
-```json
-{"schema_version":1,"transport":"mtls","listen_host":"0.0.0.0","listen_port":18487,"certificate_lifecycle_config":"/run/secrets/compute-provider/declared-lifecycle-settings.json"}
-```
-
-В том же read-only каталоге `identity.json` содержит ровно `schema_version=1`,
-`environment` (`local`, `test`, `production`), `delivery` и точные
-`server_spiffe_id`/`client_spiffe_id` под `/translator-service/` одного trust domain.
-Например, роли `/translator-service/provider/primary` и
-`/translator-service/worker/screening` задаются оператором явно, без discovery.
-Это workload identities; replicas получают разные leaf certificates и ключи.
-
-Во всех средах `delivery=pem-files-v1`: собственные `server.crt`,
-`server.key` mode0600 и `client-ca.crt` поставляет существующий автоматический
-PKI-оператор владельца. Минимальный каталог подключается read-only; ключ CA,
-ключи других ролей и состояние issuer сюда не попадают.
-
-`transport.json` задаёт абсолютный `certificate_lifecycle_config`. Это путь к
-явно объявленному read-only JSON ровно `{consumer_owner,report,certificates}`:
-report — абсолютный путь публичного отчёта, certificates — полное отображение
-владельческих IDs в абсолютные public leaf-пути, включая свой server.crt.
-Общего имени файла или ID нет. Отдельный standalone receiver может получить тот
-же путь через `AELEV_TRANSLATION_PROVIDER_CERTIFICATE_LIFECYCLE_CONFIG`; opaque
-Compose-рецепту не нужны env/command/entrypoint overrides.
-
-Действующий schema1 report `telemetry-certificate-renewal` должен соответствовать
-consumer_owner, полному healthy набору IDs, фактическим SHA/expiry leaf,
-ready/renewal_healthy, checked_at<=180 секунд и конечному last_success_at не из
-будущего. Запас leaf/CA обычного профиля более30 дней. Настройки неизменяемы;
-обновляемый отчёт публикуется владельцем последним после атомарной доставки leaf.
-Отсутствие, отзыв, подмена или устаревание закрывают readiness и dispatch.
-Production требует утверждённый внешний issuer; локальные CA/LaunchAgent этим
-receiver не допускаются. Каждый peer сохраняет собственный ключ и точную URI.
-Для разных хостов общий socket, ключи или volumes не требуются.
-Конфигурация не содержит API key, model ID или prompt; provider credential
-остаётся отдельным прежним mount. HTTP fallback запрещён.
-
-Без transport/identity configuration прежний UDS-запуск совместим.
-Присутствующая неверная конфигурация или identity без transport.json
-завершает запуск с `PROVIDER_TRANSPORT_CONFIG_INVALID`.
-
-## Проверка без key
-
-Требуются Python 3.13, Poetry 2.2.1 и Docker с BuildKit:
+Откройте терминал в корне клонированного `AELEVTranslationProvider`. Создайте `.env.local` из [шаблона `.env.example`](.env.example). Повторный запуск сохраняет содержимое существующего файла.
 
 ```sh
-poetry install
-poetry run ruff check .
-poetry run ruff format --check .
-poetry run pyright
-poetry run pytest -q
-docker build --target test .
-docker build --target runtime .
+if [ ! -e .env.local ] && [ ! -L .env.local ]; then
+    (umask 077; set -C; cat .env.example > .env.local)
+fi
+chmod 600 .env.local
 ```
 
-`verify-config` проверяет lock и prompt digest во время build, но не
-читает credential и не делает сетевой запрос. Build не запускает container.
+В `.env.local` будет строка `OPENAI_API_KEY=REPLACE_WITH_OPENAI_API_KEY`. Откройте файл в редакторе и подставьте свой ключ после знака `=`. Файл исключён из Git.
 
-## Bounded live smoke
+## Первый запуск
 
-Live smoke разрешён только после локального добавления key и проверки project
-model access и quota. Для проверки используется точный image digest и
-ограниченный синтетический corpus. Evidence содержит
-только case ID, хеши, warnings и длительности.
+Из корня `AELEVTranslationProvider` соберите образ и подготовьте файл ключа для контейнера.
 
-`tools/release_quality_smoke.py` принимает только immutable `--image` вида
-`ghcr.io/...@sha256:...` и сохраняет прогресс, включая отказ. Необязательный
-`--raw-output <path>` записывает полные opaque UDS requests/responses только
-фиксированного repository-owned corpus для отдельной проверки смысла.
-Результат `PASS` закрывает автоматические проверки; поле
-`semantic_review=REQUIRED_SEPARATELY` требует отдельного сопоставления переводов
-с ожидаемым смыслом. Идентичность реально запущенного image проверяется
-оператором по Docker inspect, подписи и provenance до запуска инструмента.
+```sh
+docker build --target runtime -t aelev-translation-provider:local . &&
+    credential_dir="$HOME/.config/aelev/translation-provider-local" &&
+    install -d -m 700 "$credential_dir" &&
+    install -m 640 -g "$(id -g)" .env.local "$credential_dir/credential.env"
+```
 
-Healthcheck не заменяет live smoke: он подтверждает только локальную
-готовность без billable API call.
+Для приложения на том же Docker-хосте запустите провайдер через Unix-сокет. Файл ключа подключается к провайдеру, а приложение получает доступ к сокету через том `aelev-translation-socket`.
 
-## Выпуск и смена модели
+```sh
+credential_dir="$HOME/.config/aelev/translation-provider-local"
+docker volume create aelev-translation-socket &&
+    docker run --detach --name aelev-translation-provider \
+        --read-only --tmpfs /tmp:rw,size=64m,mode=1777 \
+        --cap-drop ALL --security-opt no-new-privileges \
+        --group-add "$(id -g)" \
+        --mount "type=bind,source=$credential_dir/credential.env,target=/run/secrets/provider/credential.env,readonly" \
+        --mount "type=volume,source=aelev-translation-socket,target=/run/aelev-translator" \
+        aelev-translation-provider:local
+```
 
-1. Измените code, prompt или `provider.lock.json`; для prompt обновите
-   SHA-256 и execution reference.
-2. Добавьте запись в `CHANGELOG.md` и выполните все проверки.
-3. Смена model ID не делается runtime environment override: нужны новый
-   lock, representative evals, image digest и admission.
-4. Создайте аннотированный version tag `vX.Y.Z`; workflow подписывает точный
-   GHCR image digest, сохраняя SBOM, provenance и keyless signature. Подпись
-   проверяется у image digest; version tag не является его заменой.
-5. В подготовленном Platform clean-room запустите
-   `tools/release_quality_smoke.py` против UDS exact digest. Repository workflow
-   не создаёт и не хранит API key.
-6. Пройдите clean-room gate с exact Translator worker digest.
+Проверьте состояние контейнера. Если команда показывает `starting`, подождите несколько секунд и повторите её. Состояние `healthy` означает, что локальный сервис готов принимать запросы.
 
-## Диагностика и откат
+```sh
+docker inspect --format '{{.State.Status}} {{.State.Health.Status}}' aelev-translation-provider
+```
 
-- `PROVIDER_CREDENTIAL_UNREADABLE` — key отсутствует, остался placeholder или
-  secret file не читается.
-- `PROVIDER_RUNTIME_UNAVAILABLE` через opaque-порт — сеть, quota, API access
-  или upstream не доступны; сырой upstream-ответ не раскрывается.
-- `PROVIDER_RUNTIME_RESPONSE_INVALID` — ответ не совпал с exact model/status/
-  structured-output profile.
-- `PROVIDER_DEADLINE_EXCEEDED` — bounded timeout; Translator сохраняет job
-  для своей retry policy.
+Отправьте первый перевод. Команда выполняет запрос из контейнера через тот же сокет, которым будет пользоваться приложение. Успешный запрос вызовет OpenAI и может расходовать квоту.
 
-Откат — замена только provider digest на ранее допущенный совместимый
-digest. Не удаляйте UDS volume, Translator DB, Kafka topics или результаты.
-Откат не восстанавливает отозванный credential, не означает `RESUME` и не
-запускает остановленный worker.
+```sh
+docker exec -i aelev-translation-provider python - <<'PY'
+import httpx
 
-## Provider-local failure diagnostics
+transport = httpx.HTTPTransport(uds="/run/aelev-translator/translator.sock")
+with httpx.Client(transport=transport, timeout=250) as client:
+    response = client.post(
+        "http://translation-provider/v1/translate",
+        json={
+            "schema_version": "1.0.0",
+            "source_language": "en",
+            "target_language": "ru",
+            "text": "The package weighs 2 kilograms.",
+        },
+    )
+    print(response.status_code, response.text)
+    response.raise_for_status()
+PY
+```
 
-`provider_upstream_failed` records HTTP status and a bounded allowlisted code,
-including `insufficient_quota` versus `rate_limit_exceeded`, or the transport
-exception class. It never records key values, headers, arbitrary upstream
-messages or source/output text. These are private provider logs; the opaque
-port keeps its existing generic technical codes. The initial v0.2.0 503 cannot
-be retrospectively classified from its generic response.
+Для остановки выполните `docker stop aelev-translation-provider`. Чтобы снова запустить этот контейнер, выполните `docker start aelev-translation-provider`.
 
-Точный [v0.2.1](docs/audit/provider-release-v0.2.1-20261113.md) проверен отдельно:
-20 mTLS переводов прошли ручной смысловой review, 77 native arm64 tests и оба
-security-профиля. Signed network worker integration и допуск площадки остаются
-отдельными gates; release.json или runtime health не допускают установку сами.
+## Как подключить своё приложение
+
+Если приложение на том же Docker-хосте, добавьте к его контейнеру том `aelev-translation-socket` в режиме чтения. Для Docker Compose укажите монтирование в настройках своего сервиса и добавьте описание внешнего тома в корень файла.
+
+```yaml
+services:
+  my-app:
+    volumes:
+      - aelev-translation-socket:/run/aelev-translator:ro
+volumes:
+  aelev-translation-socket:
+    external: true
+```
+
+Настройте HTTP-клиент приложения на Unix-сокет `/run/aelev-translator/translator.sock` и отправляйте `POST /v1/translate` с `Content-Type: application/json`. В примере `my-app` замените именем своего сервиса. Если в контейнере установлен `curl`, запрос можно проверить из него.
+
+```sh
+curl --include --max-time 250 \
+    --unix-socket /run/aelev-translator/translator.sock \
+    --header 'Content-Type: application/json' \
+    --data '{"schema_version":"1.0.0","source_language":"en","target_language":"ru","text":"The package weighs 2 kilograms."}' \
+    http://translation-provider/v1/translate
+```
+
+Передавайте четыре поля из примера. `schema_version` имеет значение `1.0.0`. Языки указываются кодами, например `en`, `ru`, `de` или `fr`. Успешный ответ имеет HTTP-статус `200` и выглядит так.
+
+```json
+{
+  "schema_version": "1.0.0",
+  "translated_text": "Посылка весит 2 килограмма.",
+  "warnings": ["MACHINE_TRANSLATION_UNVERIFIED"]
+}
+```
+
+Результат находится в `translated_text`. Предупреждение `MACHINE_TRANSLATION_UNVERIFIED` означает, что перевод выполнен машиной. `UNCHANGED_OUTPUT` означает, что провайдер счёл перевод совпадающим с исходным текстом. При одинаковых кодах исходного и целевого языка это ожидаемый результат. [Схема запроса и ответа](contracts/opaque-translation-v1.json)
+
+Проверку готовности можно настроить на `GET /healthz` через то же подключение. Ответ `200` с `{"status":"ok"}` подтверждает готовность провайдера. Доступ к модели и квота проверяются при первом переводе.
+
+### Независимый сетевой запуск
+
+На хосте провайдера подготовьте образ и файл ключа по первому блоку команд из раздела [«Первый запуск»](#первый-запуск). Поместите TLS-файлы в `$HOME/.config/aelev/translation-provider-local/tls` и создайте в этом каталоге `transport.json` по примеру ниже. В `certificate_lifecycle_config` укажите путь к подготовленному файлу настроек **внутри контейнера**. [Состав TLS-файлов](docs/adr/00-PROVIDER-20261124-0004-owner-managed-mtls-lifecycle.md#decision)
+
+```json
+{"schema_version":1,"transport":"mtls","listen_host":"0.0.0.0","listen_port":18487,"certificate_lifecycle_config":"/run/secrets/compute-provider/lifecycle.json"}
+```
+
+Запустите контейнер на этом хосте. UID `10001` внутри контейнера должен иметь доступ на чтение к сетевым файлам, включая серверный ключ.
+
+```sh
+credential_dir="$HOME/.config/aelev/translation-provider-local"
+test -f "$credential_dir/tls/transport.json" &&
+    docker run --detach --name aelev-translation-provider \
+        --publish 18487:18487 \
+        --read-only --tmpfs /tmp:rw,size=64m,mode=1777 \
+        --cap-drop ALL --security-opt no-new-privileges \
+        --group-add "$(id -g)" \
+        --mount "type=bind,source=$credential_dir/credential.env,target=/run/secrets/provider/credential.env,readonly" \
+        --mount "type=bind,source=$credential_dir/tls,target=/run/secrets/compute-provider,readonly" \
+        aelev-translation-provider:local
+```
+
+На стороне приложения укажите HTTPS-адрес провайдера, клиентский сертификат с ключом и доверенный сертификат центра выдачи. Используйте `POST /v1/translate` для перевода и `GET /healthz` для проверки готовности.
+
+## Ошибки и что делать
+
+При проблеме с первым запуском проверьте состояние контейнера и его последние сообщения.
+
+```sh
+docker ps -a --filter name=aelev-translation-provider
+docker logs --tail 50 aelev-translation-provider
+```
+
+| Что видно | Что это значит и что проверить |
+|---|---|
+| `PROVIDER_CREDENTIAL_UNREADABLE` в журнале | Контейнеру недоступен ключ. Проверьте файл, путь монтирования и строку `OPENAI_API_KEY`. В ней должен быть действующий ключ вместо значения из шаблона. |
+| Клиент не может открыть Unix-сокет | Проверьте состояние контейнера, путь к сокету и подключение одного и того же тома к приложению и провайдеру. |
+| `PROVIDER_TRANSPORT_CONFIG_INVALID` в журнале | Проверьте сетевые настройки на хосте провайдера. Для первого запуска через Unix-сокет используйте команды из этого руководства без монтирования сетевых настроек. |
+| `503 PROVIDER_NOT_READY` на `GET /healthz` | Провайдер ещё не готов. Проверьте статус и журнал контейнера. Для сетевого подключения также проверьте его конфигурацию TLS. |
+| `404` или `405` | Проверьте путь и метод. Для перевода используется `POST /v1/translate`, для проверки готовности используется `GET /healthz`. |
+| `422 TRANSLATOR_REQUEST_INVALID` или ошибка разбора JSON | Проверьте синтаксис JSON, четыре обязательных поля, версию `1.0.0` и длину текста. |
+| `422 TRANSLATOR_UNSUPPORTED_SOURCE_LANGUAGE` или `TRANSLATOR_UNSUPPORTED_TARGET_LANGUAGE` | Провайдер не поддерживает указанный код языка. Проверьте исходный или целевой язык соответственно. |
+| `422 TRANSLATOR_EMPTY_OUTPUT` или `TRANSLATOR_CONTROL_TOKEN_LEAK` | Модель вернула пустой ответ или служебные метки. Попробуйте отправить более короткий цельный сегмент. |
+| `413 PROVIDER_REQUEST_TOO_LARGE` или `408 PROVIDER_REQUEST_DEADLINE_EXCEEDED` | Размер тела превысил 256 КиБ или его передача заняла больше 10 секунд. Уменьшите запрос или проверьте канал передачи. |
+| `503 PROVIDER_DEADLINE_EXCEEDED` | Истекло время ожидания перевода. Уменьшите сегмент или повторите запрос с паузой. |
+| `503 PROVIDER_OUTPUT_LIMIT_EXCEEDED` | Модель не завершила ответ либо перевод превысил допустимый размер. Разбейте исходный текст на более короткие цельные сегменты. |
+| `503 PROVIDER_RUNTIME_UNAVAILABLE` | Проверьте исходящее подключение и запись `provider_upstream_failed` в журнале. `invalid_api_key` указывает на ключ, `insufficient_quota` на квоту проекта, а `rate_limit_exceeded` на слишком частые запросы. |
+| `503 PROVIDER_RUNTIME_RESPONSE_INVALID` | Провайдер не смог принять ответ OpenAI. Проверьте журнал. При повторении передайте сопровождающему код ошибки и время запроса. |
+| Ошибка при установлении HTTPS-соединения или `503 PROVIDER_TLS_IDENTITY_UNAVAILABLE` | Это отказ сетевого подключения. Проверьте адрес, доверенный центр выдачи и данные клиента у администратора сетевого размещения. |
+
+Если вы изменили ключ после первого запуска одного контейнера, сохраните его в `.env.local` и пересоздайте контейнер. Выполните `docker stop aelev-translation-provider` и `docker rm aelev-translation-provider`, затем повторите блок команд из раздела [«Первый запуск»](#первый-запуск).
