@@ -20,3 +20,13 @@
 | Автоматические проверки | `test/`, `.github/workflows/` |
 
 [Выпуски и результаты проверок](docs/releases.md).
+
+## Локальный pre-commit
+
+Установите `graphify` и `rms-memory` и откройте терминал в корне `AELEVTranslationProvider`. Для нового хранилища провайдера один раз выполните `rms-memory init`. Ключ зарегистрированного проекта — `AELEVTranslationProvider`. Затем установите хук.
+
+```sh
+sh tools/install_git_hooks.sh
+```
+
+При коммите хук обновляет локальный граф Graphify и синхронизирует выбранные заметки RMS. Файлы графа находятся в игнорируемом `graphify-out/`. Правки Markdown и Mermaid помечаются для смыслового обновления командой `/graphify --update`. Запись новых решений в RMS выполняется через `rms_write`.

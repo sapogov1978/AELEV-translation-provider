@@ -1,0 +1,39 @@
+#!/bin/sh
+
+set -eu
+
+repository_root=$(git rev-parse --show-toplevel)
+cd "$repository_root"
+
+if git diff --cached --quiet; then
+    exit 0
+fi
+
+for tool in graphify rms-memory; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        printf '[pre-commit] Required command missing from PATH: %s\n' "$tool" >&2
+        exit 1
+    fi
+done
+
+project_info=$(rms-memory projects locate --project AELEVTranslationProvider)
+rms_scope=$(printf '%s\n' "$project_info" | sed -n 's/^Code path:[[:space:]]*//p')
+if [ -z "$rms_scope" ]; then
+    echo "[pre-commit] RMS project AELEVTranslationProvider has no registered checkout." >&2
+    exit 1
+fi
+
+echo "[pre-commit] Updating the local Graphify graph"
+if [ -f graphify-out/graph.json ]; then
+    graphify update .
+else
+    graphify extract . --code-only
+fi
+
+if ! git diff --cached --quiet -- '*.md' '*.mmd' '*.rst'; then
+    printf '1\n' > graphify-out/needs_update
+    graphify check-update .
+fi
+
+echo "[pre-commit] Syncing RMS project AELEVTranslationProvider"
+rms-memory sync --scope "$rms_scope"
